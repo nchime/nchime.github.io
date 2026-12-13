@@ -112,16 +112,29 @@ export const Blog = defineDocumentType(() => ({
     ...computedFields,
     structuredData: {
       type: 'json',
-      resolve: (doc) => ({
-        '@context': 'https://schema.org',
-        '@type': 'BlogPosting',
-        headline: doc.title,
-        datePublished: doc.date,
-        dateModified: doc.lastmod || doc.date,
-        description: doc.summary,
-        image: doc.images ? doc.images[0] : siteMetadata.socialBanner,
-        url: `${siteMetadata.siteUrl}/${doc._raw.flattenedPath}`,
-      }),
+      resolve: (doc) => {
+        const baseUrl = siteMetadata.siteUrl.replace(/\/$/, '')
+        const firstImage = Array.isArray(doc.images)
+          ? doc.images[0]
+          : typeof doc.images === 'string'
+            ? doc.images
+            : undefined
+        const rawImage = firstImage || siteMetadata.socialBanner
+        const imageUrl = /^https?:\/\//i.test(rawImage)
+          ? rawImage
+          : `${baseUrl}${rawImage.startsWith('/') ? rawImage : `/${rawImage}`}`
+
+        return {
+          '@context': 'https://schema.org',
+          '@type': 'BlogPosting',
+          headline: doc.title,
+          datePublished: doc.date,
+          dateModified: doc.lastmod || doc.date,
+          description: doc.summary,
+          image: imageUrl,
+          url: `${baseUrl}/${doc._raw.flattenedPath}`,
+        }
+      },
     },
   },
 }))

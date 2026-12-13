@@ -11,6 +11,9 @@ import PostSimple from '@/layouts/PostSimple'
 import PostLayout from '@/layouts/PostLayout'
 import PostBanner from '@/layouts/PostBanner'
 import { Metadata } from 'next'
+import fs from 'fs'
+import path from 'path'
+import imageSize from 'image-size'
 import siteMetadata from '@/data/siteMetadata'
 import { notFound } from 'next/navigation'
 
@@ -19,6 +22,44 @@ const layouts = {
   PostSimple,
   PostLayout,
   PostBanner,
+}
+
+function toAbsoluteUrl(img: string, baseUrl: string): string {
+  if (/^https?:\/\//i.test(img)) {
+    return img
+  }
+  const normalizedPath = img.startsWith('/') ? img : `/${img}`
+  return `${baseUrl}${normalizedPath}`
+}
+
+function extractFirstImageFromBody(rawBody: string): string | undefined {
+  const mdImageMatch = rawBody.match(/!\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/)
+  if (mdImageMatch?.[1]) {
+    return mdImageMatch[1]
+  }
+  const htmlImageMatch = rawBody.match(/<img[^>]+src=["']([^"']+)["']/i)
+  return htmlImageMatch?.[1]
+}
+
+function getLocalImageDimensions(img: string): { width: number; height: number } | undefined {
+  if (/^https?:\/\//i.test(img)) {
+    return undefined
+  }
+  try {
+    const cleanPath = img.split('?')[0].split('#')[0]
+    const relativePath = cleanPath.startsWith('/') ? cleanPath.slice(1) : cleanPath
+    const fullPath = path.join(process.cwd(), 'public', relativePath)
+    if (!fs.existsSync(fullPath)) {
+      return undefined
+    }
+    const { width, height } = imageSize(fullPath)
+    if (width && height) {
+      return { width, height }
+    }
+  } catch {
+    // Ignore unreadable image dimensions
+  }
+  return undefined
 }
 
 export async function generateMetadata(props: {
@@ -36,39 +77,67 @@ export async function generateMetadata(props: {
     return
   }
 
+  const baseUrl = siteMetadata.siteUrl.replace(/\/$/, '')
+  const postUrl = `${baseUrl}/${post.path}`
   const publishedAt = new Date(post.date).toISOString()
   const modifiedAt = new Date(post.lastmod || post.date).toISOString()
   const authors = authorDetails.map((author) => author.name)
-  let imageList = [siteMetadata.socialBanner]
-  if (post.images) {
-    imageList = typeof post.images === 'string' ? [post.images] : post.images
+
+  let imageList: string[] = []
+  if (typeof post.images === 'string' && post.images.trim()) {
+    imageList = [post.images.trim()]
+  } else if (Array.isArray(post.images)) {
+    imageList = post.images.filter(
+      (img): img is string => typeof img === 'string' && img.trim().length > 0
+    )
   }
+
+  if (imageList.length === 0 && post.body?.raw) {
+    const bodyImage = extractFirstImageFromBody(post.body.raw)
+    if (bodyImage) {
+      imageList = [bodyImage]
+    }
+  }
+
+  if (imageList.length === 0) {
+    imageList = [siteMetadata.socialBanner]
+  }
+
   const ogImages = imageList.map((img) => {
+    const dimensions = getLocalImageDimensions(img)
     return {
-      url: img.includes('http') ? img : siteMetadata.siteUrl + img,
+      url: toAbsoluteUrl(img, baseUrl),
+      alt: post.title,
+      ...(dimensions ? { width: dimensions.width, height: dimensions.height } : {}),
     }
   })
 
+  const twitterImages = ogImages.map((img) => img.url)
+  const description = post.summary || siteMetadata.description
+
   return {
     title: post.title,
-    description: post.summary,
+    description,
+    alternates: {
+      canonical: post.canonicalUrl || postUrl,
+    },
     openGraph: {
       title: post.title,
-      description: post.summary,
+      description,
       siteName: siteMetadata.title,
-      locale: 'en_US',
+      locale: 'ko_KR',
       type: 'article',
       publishedTime: publishedAt,
       modifiedTime: modifiedAt,
-      url: './',
+      url: postUrl,
       images: ogImages,
       authors: authors.length > 0 ? authors : [siteMetadata.author],
     },
     twitter: {
       card: 'summary_large_image',
       title: post.title,
-      description: post.summary,
-      images: imageList,
+      description,
+      images: twitterImages,
     },
   }
 }

@@ -10,6 +10,12 @@ interface PageSEOProps {
 }
 
 export function genPageMetadata({ title, description, image, ...rest }: PageSEOProps): Metadata {
+  const baseUrl = siteMetadata.siteUrl.replace(/\/$/, '')
+  const rawImage = image || siteMetadata.socialBanner
+  const imageUrl = /^https?:\/\//i.test(rawImage)
+    ? rawImage
+    : `${baseUrl}${rawImage.startsWith('/') ? rawImage : `/${rawImage}`}`
+
   return {
     title,
     description: description || siteMetadata.description,
@@ -18,14 +24,14 @@ export function genPageMetadata({ title, description, image, ...rest }: PageSEOP
       description: description || siteMetadata.description,
       url: './',
       siteName: siteMetadata.title,
-      images: image ? [image] : [siteMetadata.socialBanner],
-      locale: 'en_US',
+      images: [imageUrl],
+      locale: 'ko_KR',
       type: 'website',
     },
     twitter: {
       title: `${title} | ${siteMetadata.title}`,
       card: 'summary_large_image',
-      images: image ? [image] : [siteMetadata.socialBanner],
+      images: [imageUrl],
     },
     ...rest,
   }
